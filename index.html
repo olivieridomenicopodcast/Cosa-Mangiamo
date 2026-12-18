@@ -183,6 +183,11 @@
   .spesa-add-row input{flex:1;padding:10px 14px;border:1.5px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);color:var(--text);font-family:'Nunito',sans-serif;font-size:0.95rem;outline:none;transition:border 0.2s;}
   .spesa-add-row input:focus{border-color:var(--accent);}
   .spesa-add-row input.qty-input{max-width:110px;}
+  .spesa-paste{margin-bottom:20px;background:var(--card);border:1.5px solid var(--border);border-radius:var(--radius-sm);}
+  .spesa-paste summary{cursor:pointer;padding:10px 14px;font-weight:700;font-size:0.92rem;color:var(--text2);}
+  .spesa-paste-body{padding:0 14px 14px;display:flex;flex-direction:column;gap:8px;}
+  .spesa-paste textarea{width:100%;min-height:140px;padding:10px 14px;border:1.5px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);color:var(--text);font-family:'Nunito',sans-serif;font-size:0.92rem;outline:none;resize:vertical;}
+  .spesa-paste textarea:focus{border-color:var(--accent);}
   .spesa-list{display:flex;flex-direction:column;gap:6px;}
   .spesa-item{display:flex;align-items:center;gap:10px;background:var(--card);border:1.5px solid var(--border);border-radius:var(--radius-sm);padding:10px 14px;transition:opacity 0.2s;}
   .spesa-item.done{opacity:0.5;}
@@ -345,6 +350,14 @@
       <input type="text" id="spesaNewQty" placeholder="Quantità (opz.)" class="qty-input" onkeydown="if(event.key==='Enter')addSpesaItem()">
       <button class="btn-primary" onclick="addSpesaItem()" style="flex:0;padding:10px 16px;">+</button>
     </div>
+
+    <details class="spesa-paste">
+      <summary>📋 Incolla lista da WhatsApp</summary>
+      <div class="spesa-paste-body">
+        <textarea id="spesaPasteText" placeholder="Incolla qui il messaggio copiato da WhatsApp. Data, ora e nome vengono tolti da soli."></textarea>
+        <button class="btn-primary" onclick="importSpesaFromText()">➕ Aggiungi tutte le voci</button>
+      </div>
+    </details>
 
     <div id="spesaList"></div>
 
@@ -805,6 +818,44 @@ function addSpesaItem() {
   spesa.push({ id: Date.now().toString(), name, qty: qtyEl.value.trim(), done: false });
   nameEl.value = ''; qtyEl.value = '';
   saveSpesa(); renderSpesa(); nameEl.focus();
+}
+
+function parseSpesaText(text) {
+  const items = [];
+  // Prefissi WhatsApp: "[18/12, 14:36] Nome:" (iOS) oppure "18/12/25, 14:36 - Nome:" (Android)
+  const prefixIOS = /^\s*\[\d{1,2}\/\d{1,2}(?:\/\d{2,4})?,?\s+\d{1,2}[:.]\d{2}(?:[:.]\d{2})?(?:\s*[APap]\.?[Mm]\.?)?\]\s*[^:]*:\s*/;
+  const prefixAnd = /^\s*\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}[:.]\d{2}(?:\s*[APap]\.?[Mm]\.?)?\s+-\s+[^:]*:\s*/;
+  text.split(/\r?\n/).forEach(raw => {
+    let line = raw.replace(/[\u200e\u200f\u202a-\u202e]/g, '').replace(prefixIOS, '').replace(prefixAnd, '');
+    line = line.replace(/^\s*(?:[-–—•*·▪●]|\d+[.)])\s*/, '').trim();
+    if (!line) return;
+    let qty = '';
+    // Una nota breve tra parentesi finale diventa il badge accanto al nome
+    const m = line.match(/^(.*\S)\s*\(([^()]{1,30})\)$/);
+    if (m) { line = m[1].trim(); qty = m[2].trim(); }
+    line = line.charAt(0).toUpperCase() + line.slice(1);
+    items.push({ name: line, qty });
+  });
+  return items;
+}
+
+function importSpesaFromText() {
+  const el = document.getElementById('spesaPasteText');
+  const items = parseSpesaText(el.value);
+  if (!items.length) { showToast('⚠️ Nessuna voce trovata'); el.focus(); return; }
+  const existing = new Set(spesa.filter(x=>!x.done).map(x=>x.name.trim().toLowerCase()));
+  let added = 0;
+  items.forEach(it => {
+    const key = it.name.toLowerCase();
+    if (existing.has(key)) return;
+    existing.add(key);
+    spesa.push({ id: Date.now().toString() + Math.random(), name: it.name, qty: it.qty, done: false });
+    added++;
+  });
+  el.value = '';
+  saveSpesa(); renderSpesa();
+  const skipped = items.length - added;
+  showToast(`🛒 ${added} voci aggiunte` + (skipped ? ` (${skipped} già presenti)` : ''));
 }
 
 function toggleSpesaItem(id) {
